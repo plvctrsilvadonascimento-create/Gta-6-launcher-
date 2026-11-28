@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTGTA Launcher (não oficial)</title>
+<style>
+  :root{--bg:#0e0e10;--card:#1a1a1d;--accent:#e11d48;--ok:#4ade80;--warn:#facc15;--bad:#f87171}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:#eee;font-family:system-ui,sans-serif}
+  main{max-width:720px;margin:0 auto;padding:24px 16px}
+  h1{font-size:1.4rem;margin:0 0 4px}
+  p.sub{opacity:.7;margin:0 0 20px;font-size:.9rem}
+  .row{background:var(--card);border-radius:8px;padding:10px 14px;margin:6px 0;
+       display:flex;justify-content:space-between;gap:12px;font-size:.92rem}
+  .row span:last-child{text-align:right;word-break:break-word}
+  .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;align-items:center}
+  button,select{padding:10px 16px;border-radius:8px;border:0;font-size:.95rem;cursor:pointer}
+  button{background:var(--accent);color:#fff}
+  button.secondary{background:#333}
+  button:disabled{opacity:.5;cursor:default}
+  footer{margin-top:28px;font-size:.78rem;opacity:.6;line-height:1.5}
+
+  /* Modo jogo */
+  #game{position:fixed;inset:0;background:#000;display:none;z-index:50}
+  #game.on{display:block}
+  #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  #frame{border:0;background:#000;flex:none;transform-origin:center center}
+  #bar{position:absolute;top:0;left:0;right:0;z-index:60;display:flex;flex-wrap:wrap;gap:8px;
+       align-items:center;padding:8px 12px;background:rgba(0,0,0,.8);transition:opacity .25s}
+  #bar.hide{opacity:0;pointer-events:none}
+  #info{margin-left:auto;font-size:.75rem;opacity:.8}
+</style>
+</head>
+<body>
+<main>
+  <h1>GTGTA Launcher</h1>
+  <p class="sub">Ferramenta não oficial. Abre o site original e ajuda a achar a causa de travadas.</p>
+
+  <div class="controls">
+    <label>Resolução interna:
+      <select id="res">
+        <option value="1280x720">720p (esticado)</option>
+        <option value="1600x900">900p (esticado)</option>
+        <option value="1920x1080">1080p (esticado)</option>
+        <option value="2560x1440" selected>2K nativo</option>
+      </select>
+    </label>
+    <button id="test">Rodar diagnóstico</button>
+    <button id="play">Jogar embutido</button>
+    <button id="popup" class="secondary">Abrir em janela</button>
+  </div>
+
+  <div id="results"></div>
+
+  <footer>
+    Projeto de fãs, sem afiliação com a Rockstar Games nem com o criador do site.
+    Nenhum arquivo do jogo é hospedado aqui; tudo carrega direto de
+    <code>grandtheftgta.com</code>. Se o site bloquear o modo embutido, use
+    "Abrir em janela".
+  </footer>
+</main>
+
+<section id="game">
+  <div id="bar">
+    <button id="fs">Tela cheia</button>
+    <button id="hideBar" class="secondary">Esconder barra</button>
+    <button id="reload" class="secondary">Recarregar</button>
+    <button id="exit" class="secondary">Sair</button>
+    <span id="info"></span>
+  </div>
+  <div id="stage">
+    <iframe id="frame" allow="fullscreen; gamepad; autoplay; accelerometer; gyroscope"
+            referrerpolicy="no-referrer"></iframe>
+  </div>
+</section>
+
+<script>
+const GAME_URL = "https://grandtheftgta.com/";
+const $ = id => document.getElementById(id);
+const out = $("results"), frame = $("frame"), sel = $("res");
+
+/* ---------- Diagnóstico ---------- */
+function row(label, value, cls = ""){
+  const d = document.createElement("div");
+  d.className = "row";
+  d.innerHTML = `<span>${label}</span><span class="${cls}">${value}</span>`;
+  out.appendChild(d);
+}
+
+function checkWebGL(){
+  const c = document.createElement("canvas");
+  const gl2 = c.getContext("webgl2");
+  const gl = gl2 || c.getContext("webgl");
+  if(!gl){ row("WebGL", "indisponível", "bad"); return; }
+  row("WebGL", gl2 ? "WebGL2 ativo" : "somente WebGL1", gl2 ? "ok" : "warn");
+  const ext = gl.getExtension("WEBGL_debug_renderer_info");
+  const renderer = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "desconhecida";
+  const soft = /swiftshader|llvmpipe|software|basic render/i.test(renderer);
+  row("GPU", renderer, soft ? "bad" : "ok");
+  if(soft) row("Aviso", "Renderização por CPU. Ative a aceleração de hardware.", "bad");
+}
+
+async function checkWebGPU(){
+  if(!navigator.gpu){ row("WebGPU", "não suportado", "warn"); return; }
+  try{
+    const a = await navigator.gpu.requestAdapter();
+    row("WebGPU", a ? "disponível" : "sem adaptador", a ? "ok" : "warn");
+  }catch{ row("WebGPU", "erro ao consultar", "warn"); }
+}
+
+async function checkLatency(){
+  const t = [];
+  for(let i = 0; i < 5; i++){
+    const s = performance.now();
+    try{
+      await fetch(GAME_URL + "?t=" + Date.now(), {mode:"no-cors", cache:"no-store"});
+      t.push(performance.now() - s);
+    }catch{}
+  }
+  if(!t.length){ row("Latência até o site", "falhou", "bad"); return; }
+  const avg = t.reduce((a, b) => a + b) / t.length;
+  const max = Math.max(...t);
+  row("Latência até o site", `média ${avg.toFixed(0)} ms (pico ${max.toFixed(0)} ms)`,
+      avg < 150 ? "ok" : avg < 400 ? "warn" : "bad");
+}
+
+function checkFrames(ms = 3000){
+  return new Promise(res => {
+    let last = performance.now(), start = last, frames = 0, worst = 0;
+    (function loop(now){
+      const dt = now - last; last = now; frames++;
+      if(frames > 1) worst = Math.max(worst, dt);
+      if(now - start < ms) return requestAnimationFrame(loop);
+      const fps = frames / ((now - start) / 1000);
+      row("FPS do navegador", fps.toFixed(0), fps >= 55 ? "ok" : fps >= 30 ? "warn" : "bad");
+      row("Maior travada", worst.toFixed(0) + " ms", worst < 50 ? "ok" : worst < 200 ? "warn" : "bad");
+      res();
+    })(last);
+  });
+}
+
+$("test").onclick = async e => {
+  e.target.disabled = true; out.innerHTML = "";
+  row("Tela", `${screen.width}×${screen.height} @ DPR ${devicePixelRatio}`,
+      devicePixelRatio > 1 ? "warn" : "ok");
+  if(devicePixelRatio > 1)
+    row("Dica", "Escala do sistema acima de 100% faz o navegador renderizar mais pixels.", "warn");
+  row("Núcleos de CPU", navigator.hardwareConcurrency || "?");
+  if(navigator.deviceMemory) row("Memória (aprox.)", navigator.deviceMemory + " GB");
+  checkWebGL();
+  await checkWebGPU();
+  await checkLatency();
+  await checkFrames();
+  e.target.disabled = false;
+};
+
+/* ---------- Modo embutido ---------- */
+function fit(){
+  const [w, h] = sel.value.split("x").map(Number);
+  frame.style.width = w + "px";
+  frame.style.height = h + "px";
+  const s = Math.min(innerWidth / w, innerHeight / h);
+  frame.style.transform = `scale(${s})`;
+  $("info").textContent = `${w}×${h} → exibido a ${(s * 100).toFixed(0)}%`;
+}
+
+$("play").onclick = () => {
+  $("game").classList.add("on");
+  fit();
+  frame.src = GAME_URL;
+};
+$("exit").onclick = () => { $("game").classList.remove("on"); frame.src = "about:blank"; };
+$("reload").onclick = () => { frame.src = "about:blank"; setTimeout(() => frame.src = GAME_URL, 100); };
+$("fs").onclick = () => document.documentElement.requestFullscreen?.();
+$("hideBar").onclick = () => $("bar").classList.add("hide");
+addEventListener("mousemove", e => { if(e.clientY < 40) $("bar").classList.remove("hide"); });
+addEventListener("resize", fit);
+sel.onchange = fit;
+
+$("popup").onclick = () =>
+  window.open(GAME_URL, "gtgta", "noopener,width=1280,height=720");
+</script>
+</body>
+</html>
