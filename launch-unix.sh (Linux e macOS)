@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+URL="https://grandtheftgta.com/"
+FLAGS=(
+  --app="$URL"
+  --user-data-dir="${TMPDIR:-/tmp}/gtgta_profile"
+  --window-size=2560,1440
+  --force-device-scale-factor=1
+  --ignore-gpu-blocklist
+  --enable-gpu-rasterization
+  --disable-extensions
+  --disable-background-timer-throttling
+  --disable-renderer-backgrounding
+)
+
+if [[ "$OSTYPE" == "darwin"* ]]; then
+  open -na "Google Chrome" --args "${FLAGS[@]}"
+else
+  for b in google-chrome google-chrome-stable chromium chromium-browser microsoft-edge; do
+    if command -v "$b" >/dev/null 2>&1; then exec "$b" "${FLAGS[@]}"; fi
+  done
+  echo "Chrome, Chromium ou Edge não encontrado." >&2
+  exit 1
+fi
